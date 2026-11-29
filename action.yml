@@ -1,0 +1,68 @@
+name: Sysmantic Review
+description: Semantic review of SysML v2 pull requests. Comments a summary of the model changes, with a page showing each change in its views.
+author: Modelware
+branding:
+  icon: git-pull-request
+  color: purple
+
+inputs:
+  license:
+    description: Sysmantic Professional licence key, for private repositories (public repositories on github.com are free).
+    required: false
+    default: ""
+  version:
+    description: The Sysmantic version to install (latest by default).
+    required: false
+    default: latest
+  token:
+    description: The token that comments on the pull request.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  page-url:
+    description: The review page's address.
+    value: ${{ steps.page.outputs.artifact-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the event
+      if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+      shell: bash
+      run: |
+        echo "::error::Sysmantic Review runs on pull requests (on: pull_request)"
+        exit 1
+
+    - name: Install Sysmantic
+      shell: bash
+      env: { VERSION: "${{ inputs.version }}" }
+      run: |
+        if [ "$VERSION" = latest ]; then base=https://github.com/modelware/sysmantic/releases/latest/download
+        else base=https://github.com/modelware/sysmantic/releases/download/v${VERSION#v}; export SYSMANTIC_VERSION="${VERSION#v}"; fi
+        curl -fsSL "$base/install.sh" | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Review
+      shell: bash
+      env:
+        SYSMANTIC_LICENSE: ${{ inputs.license }}
+        NUMBER: ${{ github.event.pull_request.number }}
+      run: sysmantic review --pr "$NUMBER" --output "$RUNNER_TEMP/semantic-review-pr-$NUMBER.html" --summary "$RUNNER_TEMP/sysmantic-summary.md"
+
+    - name: Attach the page
+      id: page
+      uses: actions/upload-artifact@v7
+      with:
+        path: ${{ runner.temp }}/semantic-review-pr-${{ github.event.pull_request.number }}.html
+        archive: false
+
+    - name: Comment
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        URL: ${{ steps.page.outputs.artifact-url }}
+      run: |
+        awk -v url="$URL" '{ print } NR == 2 { print "[Open the review page](" url ") to see each change in its views and comment on it."; print "" }' "$RUNNER_TEMP/sysmantic-summary.md" > "$RUNNER_TEMP/sysmantic-comment.md"
+        gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/sysmantic-comment.md"
