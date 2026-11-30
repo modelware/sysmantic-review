@@ -1,5 +1,5 @@
 name: Sysmantic Review
-description: Semantic review of SysML v2 pull requests. Comments a summary of the model changes, with a page showing each change in its views.
+description: Semantic review of SysML v2 pull requests: what each changes in the model, and a page showing each change in its views.
 author: Modelware
 branding:
   icon: git-pull-request
